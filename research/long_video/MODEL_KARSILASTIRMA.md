@@ -6,7 +6,11 @@ Bu tablodaki başarı sayıları yazarların kendi verisinde bildirdiği sayıla
 
 Yerel ölçümler [RAPOR_TR.md](RAPOR_TR.md) dosyasındadır.
 
-## Ölçülen üç yöntem
+## Uygulamadaki model
+
+`fusion_v2`: SlowFast R50 ve VideoMAE V2 ViT-B özellikleri, üstünde bu projede eğitilen doğrusal başlık. İkinci testte ilk sürümü geçti. Sonuçlar [RAPOR_TR.md](RAPOR_TR.md) dosyasının başındadır.
+
+## İlk testte ölçülen üç yöntem
 
 | Yöntem | Gerçek CCTV uygunluğu | Bildirilen başarı | Zamansal yerelleştirme | Açık ağırlık ve lisans | Uzun video | RTX 3060 6 GB | İnternetsiz |
 | --- | --- | --- | --- | --- | --- | --- | --- |

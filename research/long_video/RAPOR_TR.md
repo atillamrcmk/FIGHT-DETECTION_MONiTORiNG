@@ -1,5 +1,36 @@
 # Uzun CCTV taraması: sonuç raporu
 
+## İkinci sürüm (24 Aralık 2026)
+
+Uygulama artık ikinci sürümü kullanır. SlowFast R50 ve VideoMAE V2 özellikleri birleşir, görüntünün bütününe ve en hareketli iki bölgeye bakılır. Ayar 69 geliştirme videosunda seçildi, donduruldu, sonra yeni test bir kez açıldı.
+
+Test verisi: CHAD (134 kısa kampüs videosu, 1,01 saat puanlanan süre, 13 kavga) ve eğitimde olmayan 8 MEVA kamerası (1,33 saat, kavga yok). İlk sürüm aynı videolarda ölçüldü.
+
+| Ölçüm | İlk "Dengeli" | Yeni "Dengeli" | İlk "Hassas" | Yeni "Hassas" |
+| --- | --- | --- | --- | --- |
+| En az bir kısmı işaretlenen kavga (13) | 7 | 9 | 9 | 13 |
+| Sınırları da tutan kavga (tIoU 0,3) | 6 | 7 | 9 | 11 |
+| CHAD yanlış alarm (1,01 saat) | 20 | 8 | 41 | 60 |
+| MEVA yanlış alarm (1,33 saat) | 8 | 0 | 24 | 5 |
+| Temporal mAP | 0,160 | 0,433 | 0,160 | 0,433 |
+
+Yüzde 95 güven aralığı: yeni "Hassas" 13/13 için 0,77 – 1,00, yeni "Dengeli" 9/13 için 0,42 – 0,87. İki sürümün yakalama farkı bu kadar az olayda kesin değildir.
+
+Hız: RTX 3060 Laptop ile klip üretimi dahil gerçek zamanın yaklaşık 4,5 katı (29 dakikalık film 6,5 dakika). İlk sürüm 8,1 kattı.
+
+**Bu testin sınırları**
+
+- CHAD'ın kendi etiketi yalnızca "olağan dışı" der. Kavga etiketlerini model skorlarını görmeden bir yapay zekâ (Claude) verdi, insan onayı yoktur. Karar verilemeyen 50 olay puanlanmadı.
+- Kavgalar canlandırmadır. Aynı canlandırma birden çok kamerada görünebilir, 13 olay birbirinden bağımsız değildir.
+- CHAD'daki yanlış alarmlar koşma, düşme ve oyun gibi hareketli sahnelerden gelir. "Hassas" ayar orada ilk sürümden daha çok yanlış alarm verir.
+- MEVA'nın kavgasız olduğu varsayımdır.
+- Geliştirme mAP değeri 0,582 idi, testte 0,433'e indi.
+- Bu test artık açılmıştır. Sonraki sürüm için yeni bir test verisi gerekir.
+
+Aşağıdaki bölüm ilk sürümün raporudur ve değiştirilmemiştir.
+
+# İlk sürüm raporu
+
 Tarih: 11 Aralık 2026. Protokol: `long_video_benchmark_v1`.
 
 ## Sonuç

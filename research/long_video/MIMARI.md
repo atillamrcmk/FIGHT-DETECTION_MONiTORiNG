@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   V[Kaynak video<br/>MP4 AVI MKV<br/>salt okunur] --> R[video.py<br/>parçalı okuma<br/>zaman damgası]
-  R --> M[models.py<br/>SlowFast, X3D-M veya VadCLIP<br/>pencere özelliği]
+  R --> M[models.py<br/>SlowFast + VideoMAE V2<br/>(veya eski modeller)<br/>pencere özelliği]
   M --> C[(chunks/*.npz<br/>job.json)]
   C --> S[models.py<br/>pencere skoru]
   S --> E[events.py<br/>zaman çizgisi<br/>aralık]
@@ -46,6 +46,7 @@ flowchart TD
 - Zaman, kare sayısından değil dosyadaki zaman damgasından okunur. Kayıttaki boşluk olayı kaydırmaz, `not_analyzed` alanında listelenir.
 - Özellik çıkarma ile skorlama ayrıdır. Eşik değişince video yeniden taranmaz.
 - Parçalar geçici adla yazılıp yeniden adlandırılır. Yarıda kesilen iş, kesintisiz işle aynı aralıkları verir. GPU yığın sınırları değiştiği için özelliklerde en çok 0,002 yuvarlama farkı görüldü.
+- İkinci sürüm, kameranın olağan skorunu bütün videodan hesaplayıp düşer. Tarama sürerken görünen eğri bu yüzden biraz oynar, sonuç video bitince kesinleşir.
 - Hareketli alan görünümü kare farkından bulunur. Yüz, beden kimliği veya kişi takibi kullanılmaz.
 - Ağırlıklar `weights_only` ile yüklenir. Modül ağ bağlantısı açmaz.
 - Olay kimliği zaman aralığından türetilir. Ayar değişince eski insan kararı yeni aralığa taşınmaz.

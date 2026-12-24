@@ -25,7 +25,9 @@ Windows ve Python 3.12 ile denendi. NVIDIA ekran kartı önerilir.
    .venv-research\Scripts\python.exe -m pip install -r research\long_video\requirements.txt
    ```
 
-2. Model dosyasını indirin: [SLOWFAST_8x8_R50.pyth](https://dl.fbaipublicfiles.com/pytorchvideo/model_zoo/kinetics/SLOWFAST_8x8_R50.pyth). `%USERPROFILE%\.cache\torch\hub\checkpoints` klasörüne koyun.
+2. İki model dosyasını indirin:
+   - [SLOWFAST_8x8_R50.pyth](https://dl.fbaipublicfiles.com/pytorchvideo/model_zoo/kinetics/SLOWFAST_8x8_R50.pyth): `%USERPROFILE%\.cache\torch\hub\checkpoints` klasörüne koyun.
+   - [vit_b_k710_dl_from_giant.pth](https://huggingface.co/OpenGVLab/VideoMAE2/resolve/main/distill/vit_b_k710_dl_from_giant.pth): `research\long_video\weights` klasörüne `videomae_b_k710.pth` adıyla koyun.
 3. `Kavga Analizi.cmd` dosyasına çift tıklayın.
 
 Komut satırı kullanımı ve çıktı dosyaları: [kullanım kılavuzu](research/long_video/README_TR.md).
@@ -48,24 +50,27 @@ Komut satırı kullanımı ve çıktı dosyaları: [kullanım kılavuzu](researc
 
 ## Nasıl çalışır
 
-1. Video 2 saniyelik parçalara bölünür ve her parçada en hareketli bölge bulunur.
-2. SlowFast R50 modeli bu bölgeye kavgaya benzerlik skoru verir.
-3. Yakın saniyelerin ortalaması eşiği geçince şüpheli an başlar, skor düşünce biter.
+1. Video 2 saniyelik parçalara bölünür. Her parçada görüntünün bütününe ve en hareketli iki bölgeye bakılır.
+2. SlowFast R50 ve VideoMAE V2 birlikte kavgaya benzerlik skoru verir. Kameranın olağan skoru düşülür.
+3. Skor eşiği geçince şüpheli an başlar, düşünce biter.
 4. Her şüpheli an için klip hazırlanır ve kullanıcının kararına sunulur.
 
 Analiz Python ve PyTorch, ekranlar React ve TypeScript ile yazılmıştır. Ayrıntı: [mimari](research/long_video/MIMARI.md).
 
 ## Başarı
 
-Ayarlar dondurulduktan sonra modeller test videolarında bir kez ölçüldü. Test 4 canlandırma kavgası ve 1,83 saat uzun normal kayıt içerir.
+Uygulamadaki model (ikinci sürüm) dondurulduktan sonra, eğitimde hiç kullanılmayan kameralarda bir kez ölçüldü. Testte 13 canlandırma kavgası, 1,01 saat hareketli kampüs videosu ve 1,33 saat olağan güvenlik kamerası kaydı var.
 
-| Model ("Dengeli") | Bulunan kavga | Saat başına yanlış alarm | Temporal mAP | Hız (RTX 3060 Laptop) |
+| Ölçüm | İlk sürüm "Dengeli" | **Yeni "Dengeli"** | İlk sürüm "Hassas" | **Yeni "Hassas"** |
 | --- | --- | --- | --- | --- |
-| **SlowFast R50 (uygulamadaki)** | 4 / 4 | 19,6 | 0,318 | Gerçek zamanın 8,1 katı |
-| X3D-M | 4 / 4 | 10,4 | 0,236 | 11,8 katı |
-| VadCLIP | 2 / 4 | 0 | 0,690 | 20,3 katı |
+| Yakalanan kavga | 7 / 13 | **9 / 13** | 9 / 13 | **13 / 13** |
+| Yanlış alarm, olağan kayıt (1,33 saat) | 8 | **0** | 24 | **5** |
+| Yanlış alarm, hareketli sahneler (1,01 saat) | 20 | **8** | 41 | **60** |
+| Temporal mAP | 0,160 | **0,433** | 0,160 | **0,433** |
 
-Yalnızca 4 kavga olduğu için bu tablo genel bir başarı oranı vermez. 4'te 4 sonucunun yüzde 95 güven aralığı 0,51 ile 1,00 arasıdır. Uygulamadaki model geliştirme verisinde seçildi ve test sonucuna bakılarak değiştirilmedi.
+RTX 3060 Laptop ile 29 dakikalık bir film 6,5 dakikada tarandı, yani gerçek zamanın yaklaşık 4,5 katı hızda.
+
+"Yakalanan", kavganın en az bir kısmının işaretlenmesidir. 13 kavga az olduğu için sonuç genel bir başarı oranı değildir: 13'te 13'ün yüzde 95 güven aralığı 0,77 ile 1,00, 13'te 9'unki 0,42 ile 0,87 arasıdır. Kavga etiketlerini, model skorlarını görmeden bir yapay zekâ verdi; insan onayı yoktur.
 
 Kısa kliplerde ölçülen dengeli doğruluk aşağıdadır. Her satır farklı bir modeldir ve uzun video başarısını göstermez.
 
@@ -79,12 +84,10 @@ Ayrıntı: [sonuç raporu](research/long_video/RAPOR_TR.md) ve [model karşıla�
 
 ## Sınırlar
 
-- Yanlış alarm yüksektir. Merdiven çıkanlar ve kapıdan geçen gruplar da işaretlenebilir.
+- "Dengeli" ayar kavga kaçırabilir. "Hassas" ayar daha çok yakalar, ama koşma, düşme ve oyun gibi hareketli sahnelerde çok yanlış alarm verir.
 - Klip çıkmaması, kavga olmadığının kanıtı değildir.
 - Gerçek olay, gece, kızılötesi ve yoğun kalabalık görüntülerinde ölçüm yapılmadı.
 - Skor, doğruluk yüzdesi değildir ve kameradan kameraya değişir.
-
-Yanlış alarmı azaltmak için SlowFast ve VideoMAE V2'yi birleştiren ikinci sürüm hazırlanıyor. Henüz eğitilmedi ve uygulamada kullanılmıyor.
 
 ## Canlı kamera uygulaması
 

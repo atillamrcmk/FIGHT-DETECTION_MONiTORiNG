@@ -45,7 +45,7 @@ Aralıklar izlenir ve onaylanır veya reddedilir:
 
 ## Profiller
 
-`research/configs/long_video.json` dosyasında dondurulmuştur. `dengeli` az yanlış alarm, `tarama` yüksek yakalama için seçildi. Ad biçimi `<model>_dengeli` ve `<model>_tarama` şeklindedir.
+Varsayılan profil `v2_dengeli`, yüksek yakalama için `v2_tarama` kullanılır (uygulamada "Hassas"). İkisi `research/configs/long_video_v2.json` dosyasında dondurulmuştur. İlk sürümün profilleri `research/configs/long_video.json` dosyasındadır: `slowfast_r50`, `x3d_m` ve `vadclip` adlarının sonuna `_dengeli` veya `_tarama` eklenir. İlk sürümle yapılmış analizler uygulamada "Eski model" yazısıyla açılmaya devam eder.
 
 ## Çıktılar
 
@@ -65,6 +65,8 @@ Tespit olmaması, olay olmadığının kanıtı değildir. Bu uyarı her çıkt�
 Modül internetten indirme yapmaz. Ağırlık eksikse hata verip durur. İnternetsiz bir bilgisayara kurarken dosyalar elle taşınır.
 
 SlowFast ve X3D-M dosyaları (`SLOWFAST_8x8_R50.pyth`, `X3D_M.pyth`) `%USERPROFILE%\.cache\torch\hub\checkpoints` klasöründe durur. Bu bilgisayarda hazırdır. `TORCH_HOME` ortam değişkeni klasörü değiştirir.
+
+Varsayılan model ayrıca VideoMAE V2 ağırlığını ister. [vit_b_k710_dl_from_giant.pth](https://huggingface.co/OpenGVLab/VideoMAE2/resolve/main/distill/vit_b_k710_dl_from_giant.pth) dosyası `research/long_video/weights/videomae_b_k710.pth` adıyla kaydedilir. SHA-256: `8141a6955e0700d11bf15928fe6d61e5cfe482606fed8cfdddb1b922c0fd88ec`.
 
 VadCLIP profilleri için yazarların iki dosyası `research/long_video/weights/` klasörüne konur. Dosyalar depoya eklenmez.
 
