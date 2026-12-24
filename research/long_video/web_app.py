@@ -30,9 +30,9 @@ import cv2
 import numpy as np
 
 from research.long_video.events import smooth
-from research.long_video.job import DISCLAIMER, JobError, extract, finalize, read_json, request_stop
+from research.long_video.job import DISCLAIMER, JobError, extract, finalize, load_features, load_profiles, read_json, request_stop
 from research.long_video.live_view import live_steps
-from research.long_video.models import load_extractor, load_head, pick_device, score_windows
+from research.long_video.models import FusionHead, load_extractor, load_head, pick_device, probability, score_windows
 from research.long_video.review import decide, reviewed_events
 from research.long_video.video import SUPPORTED, VideoError
 
@@ -40,8 +40,9 @@ from research.long_video.video import SUPPORTED, VideoError
 ROOT = Path(__file__).resolve().parents[2]
 DIST = Path(__file__).resolve().parent / "web" / "dist"
 RESULTS = ROOT / "research/results/LONG-VIDEO"
-CONFIG = ROOT / "research/configs/long_video.json"
-PROFILES = {"dengeli": "slowfast_r50_dengeli", "hassas": "slowfast_r50_tarama"}
+PROFILES = {"dengeli": "v2_dengeli", "hassas": "v2_tarama"}
+# İlk sürümle yapılmış analizler kendi modeliyle açılır ve sürdürülür.
+OLD_PROFILES = {"dengeli": "slowfast_r50_dengeli", "hassas": "slowfast_r50_tarama"}
 COOKIE = "kavga_oturum"
 CURVE_POINTS = 1200
 MAX_BODY = 64_000
@@ -80,12 +81,21 @@ class Watched:
         self._inner, self._head, self._scorer = extractor, head, scorer
         self._after_batch = after_batch
         self._order: queue.Queue = queue.Queue()
-        self.points: list[tuple[float, float]] = []
+        self._raw: list[tuple[float, float]] = []
         self.preview: bytes | None = None
         self.analyzed_s = 0.0
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
+
+    @property
+    def points(self) -> list[tuple[float, float]]:
+        """Kamera düzeltmesi tarama ilerledikçe oturur, bu yüzden eğri her seferinde yeniden hesaplanır."""
+        raw = list(self._raw)
+        if not raw or not isinstance(self._head, FusionHead):
+            return raw
+        values = np.array([value for _start, value in raw])
+        return [(start, float(p)) for (start, _value), p in zip(raw, probability(values - self._head.offset(values)))]
 
     def prepare(self, window):
         self._order.put((window.start_s, window.end_s, window.frames[-1]))
@@ -94,10 +104,13 @@ class Watched:
     def infer(self, batch):
         features = self._inner.infer(batch)
         valid = np.ones(len(features), dtype=bool)
-        scores = score_windows(features, valid, list(self._inner.views), self._scorer.get("view", "full"), self._head)
+        if isinstance(self._head, FusionHead):
+            scores = self._head.raw(features, valid)
+        else:
+            scores = score_windows(features, valid, list(self._inner.views), self._scorer.get("view", "full"), self._head)
         for score in scores:
             start, self.analyzed_s, frame = self._order.get()
-            self.points.append((start, float(score)))
+            self._raw.append((start, float(score)))
         self.preview = jpeg(frame)
         self._after_batch()
         return features
@@ -106,11 +119,12 @@ class Watched:
 class Engine:
     """Model bir kez yüklenir. Aynı anda tek analiz veya tek canlı izleme çalışır."""
 
-    def __init__(self, folders: list[Path], config: Path = CONFIG, device: str = "auto", extractor=None, head=None) -> None:
+    def __init__(self, folders: list[Path], config: Path | None = None, device: str = "auto", extractor=None, head=None) -> None:
         self.folders = folders
-        self.config = read_json(config)
+        self.config = load_profiles(config)
         self.device = device
-        self._extractor, self._head = extractor, head
+        self._given, self._head = extractor, head
+        self._extractor, self._loaded = extractor, None
         self._load = threading.Lock()
         self._state = threading.RLock()
         self.running: dict | None = None
@@ -120,22 +134,31 @@ class Engine:
     def tools(self, config: dict):
         with self._load:
             chosen = pick_device(self.device)
-            if self._extractor is None:
+            if self._given is None and self._loaded != config["model_id"]:
+                self._extractor = None  # Ekran kartında iki model birden durmaz.
                 self._extractor = load_extractor(config, chosen)
+                self._loaded = config["model_id"]
             return self._extractor, self._head or load_head(config["scorer"], chosen)
 
-    def profile(self, name: str) -> dict:
+    def profile(self, name: str, old: bool = False) -> dict:
         if name not in PROFILES:
             raise JobError("Bilinmeyen tarama türü.")
-        return self.config["profiles"][PROFILES[name]]
+        return self.config["profiles"][(OLD_PROFILES if old else PROFILES)[name]]
+
+    def is_old(self, folder: Path) -> bool:
+        return read_json(folder / "job.json")["extraction"]["model_id"] != self.profile("dengeli")["model_id"]
+
+    def config_of(self, folder: Path) -> dict:
+        return self.profile(self.profile_of(folder), self.is_old(folder))
 
     def profile_of(self, folder: Path) -> str:
-        for path, read in ((folder / "app.json", lambda d: d["profile"]), (folder / "events.json", lambda d: d["config"]["events"]["enter"])):
-            if path.is_file():
-                value = read(read_json(path))
-                for name in PROFILES:
-                    if value in (name, self.profile(name)["events"]["enter"]):
-                        return name
+        if (folder / "app.json").is_file():
+            return read_json(folder / "app.json")["profile"]
+        if (folder / "events.json").is_file():
+            enter = read_json(folder / "events.json")["config"]["events"]["enter"]
+            for name in PROFILES:
+                if self.profile(name, self.is_old(folder))["events"]["enter"] == enter:
+                    return name
         return "dengeli"
 
     def jobs(self) -> dict[str, Path]:
@@ -175,6 +198,7 @@ class Engine:
             "status": status,
             "error": state.get("error"),
             "profile": self.profile_of(folder),
+            "old_model": self.is_old(folder),
             "source_exists": Path(state["source"]["path"]).is_file(),
             "event_count": None,
             "reviewed_count": None,
@@ -258,13 +282,13 @@ class Engine:
         for name, folder in self.jobs().items():
             known = read_json(folder / "job.json")["source"]
             same = Path(known["path"]) == source.resolve() and known["size_bytes"] == stat.st_size and known["modified_ns"] == stat.st_mtime_ns
-            if same and self.profile_of(folder) == profile:
+            if same and self.profile_of(folder) == profile and not self.is_old(folder):
                 if self.summary(name, folder)["status"] in {"PAUSED", "FAILED"}:
                     self.resume(name)
                 return name
         slug = re.sub(r"[^\w-]+", "_", source.stem)[:40].strip("_") or "video"
         name = f"{slug}_{datetime.now():%Y%m%d_%H%M%S}"
-        self._run(name, self.folders[0] / name, source, profile)
+        self._run(name, self.folders[0] / name, source, profile, old=False)
         return name
 
     def resume(self, name: str) -> None:
@@ -273,13 +297,13 @@ class Engine:
         source = Path(read_json(folder / "job.json")["source"]["path"])
         if not source.is_file():
             raise JobError("Kaynak video yerinde değil. Dosyayı eski yerine koyup yeniden deneyin.")
-        self._run(name, folder, source, self.profile_of(folder))
+        self._run(name, folder, source, self.profile_of(folder), old=self.is_old(folder))
 
     def _require_idle(self) -> None:
         if self.running:
             raise JobError("Başka bir analiz sürüyor. Önce onu durdurun veya bitmesini bekleyin.")
 
-    def _run(self, name: str, folder: Path, source: Path, profile: str) -> None:
+    def _run(self, name: str, folder: Path, source: Path, profile: str, old: bool) -> None:
         duration, resumed, created = quick_duration(source), 0.0, datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._state:
             self._require_idle()
@@ -288,7 +312,7 @@ class Engine:
                 resumed, created = state["analyzed_until_s"], state["created_at"]
             row = {
                 "id": name, "video": source.name, "duration_s": duration, "created_at": created, "status": "RUNNING", "error": None,
-                "profile": profile, "source_exists": True, "event_count": None, "reviewed_count": None,
+                "profile": profile, "old_model": old, "source_exists": True, "event_count": None, "reviewed_count": None,
             }
             current = {"id": name, "folder": folder, "row": row, "resumed": resumed, "stage": "MODEL", "watch": None, "stopping": False}
             self.running, self.failed = current, None
@@ -302,7 +326,7 @@ class Engine:
             try:
                 folder.mkdir(parents=True, exist_ok=True)
                 (folder / "app.json").write_text(json.dumps({"profile": profile}), encoding="utf-8")
-                config = self.profile(profile)
+                config = self.profile(profile, old)
                 extractor, head = self.tools(config)
                 current["watch"] = Watched(extractor, head, config["scorer"], nudge)
                 current["stage"] = "TARAMA"
@@ -355,7 +379,7 @@ class Engine:
         source = Path(read_json(folder / "job.json")["source"]["path"])
         if not source.is_file():
             raise JobError("Kaynak video yerinde değil.")
-        config = self.profile(self.profile_of(folder))
+        config = self.config_of(folder)
         self.stop_live()
         session = {"id": secrets.token_hex(8), "sink": queue.Queue(maxsize=3), "halt": threading.Event()}
         self.live = session
@@ -372,8 +396,11 @@ class Engine:
         def work() -> None:
             try:
                 extractor, head = self.tools(config)
-                first = True
-                for step in live_steps(source, config, start_s=start_s, end_s=end_s, device=self.device, extractor=extractor, head=head):
+                first, offset = True, None
+                if isinstance(head, FusionHead):
+                    data = load_features(folder)
+                    offset = head.offset(head.raw(data["features"], data["valid"]))
+                for step in live_steps(source, config, start_s=start_s, end_s=end_s, device=self.device, extractor=extractor, head=head, offset=offset):
                     if not put(self._live_payload(step, extractor.stride_s, first)):
                         return
                     first = False
@@ -383,7 +410,7 @@ class Engine:
 
         threading.Thread(target=work, daemon=True).start()
         params = config["events"]
-        return {"session": session["id"], "enter": params["enter"], "leave": params["enter"] * params["exit_ratio"]}
+        return {"session": session["id"], "enter": params["enter"], "leave": params["enter"] * params["exit_ratio"], "regions": config["scorer"]["type"] == "fusion"}
 
     @staticmethod
     def _live_payload(step, stride: float, first: bool) -> dict:

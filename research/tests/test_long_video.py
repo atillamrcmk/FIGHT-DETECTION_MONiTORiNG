@@ -472,3 +472,37 @@ def test_live_steps_end_with_same_interval_as_normal_analysis(tmp_path):
     assert [(e["start_s"], e["end_s"]) for e in steps[-1].events] == [(e["start_s"], e["end_s"]) for e in saved]
     part = list(live_steps(video, CONFIG, start_s=6, end_s=14, device="cpu", extractor=FakeExtractor(), head=fake_head))
     assert part[0].start_s == 6 and part[-1].end_s <= 14
+
+
+def fusion_head(tmp_path):
+    """Hareket arttıkça skoru artan, kamera düzeltmesi açık küçük bir ikinci sürüm başlığı."""
+    from research.long_video.models import FusionHead
+
+    meta = json.dumps({"block": "slowfast"})
+    np.savez(tmp_path / "h.npz", mean=np.float32([1, 0]), scale=np.float32([1, 1]), coef=np.float32([3, 0]), intercept=np.float32(1), meta=meta)
+    return FusionHead(tmp_path / "h.npz", "max", 0.5)
+
+
+def test_fusion_live_view_matches_finished_analysis(tmp_path):
+    from research.long_video.job import curve
+    from research.long_video.live_view import live_steps
+
+    head, video = fusion_head(tmp_path), make_video(tmp_path / "kayit.mp4")
+    extract(video, tmp_path / "is", CONFIG, device="cpu", extractor=FakeExtractor())
+    saved = curve(tmp_path / "is", CONFIG["scorer"], head)[0]
+    data = load_features(tmp_path / "is")
+    offset = head.offset(head.raw(data["features"], data["valid"]))
+    assert offset > 0
+    part = list(live_steps(video, CONFIG, start_s=6, end_s=14, device="cpu", extractor=FakeExtractor(), head=head, offset=offset))
+    # Kenardaki saniyeleri komşu pencere de etkiler, ortadakiler aynı olmalı.
+    assert np.allclose(part[-1].curve[7:13], saved[7:13], atol=1e-5)
+    whole = list(live_steps(video, CONFIG, device="cpu", extractor=FakeExtractor(), head=head))
+    assert np.allclose(whole[-1].curve[1:-1], saved[1 : len(whole[-1].curve) - 1], atol=1e-5)
+
+
+def test_old_and_new_profiles_are_both_available():
+    from research.long_video.job import load_profiles
+
+    data = load_profiles()
+    assert data["profiles"][data["default_profile"]]["model_id"] == "fusion_v2"
+    assert data["profiles"]["slowfast_r50_dengeli"]["model_id"] == "slowfast_r50"

@@ -106,6 +106,7 @@ export function Home({ overview, open, refresh }: Props) {
                 <span className="soft">
                   {job.duration_s ? clock(job.duration_s) : "süre bilinmiyor"} · {new Date(job.created_at).toLocaleDateString("tr-TR")} ·{" "}
                   {job.profile === "hassas" ? "Hassas" : "Dengeli"}
+                  {job.old_model && " · Eski model"}
                 </span>
               </div>
               <JobState job={job} failed={overview.failed?.id === job.id ? overview.failed.message : job.error} />

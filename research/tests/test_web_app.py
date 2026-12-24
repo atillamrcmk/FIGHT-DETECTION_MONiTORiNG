@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from research.long_video.job import JobError, read_json, write_json
-from research.long_video.web_app import AppServer, Engine
+from research.long_video.web_app import OLD_PROFILES, PROFILES, AppServer, Engine
 from research.tests.test_long_video import CONFIG, FakeExtractor, fake_head, make_video
 
 
@@ -54,7 +54,7 @@ class Client:
 
 @pytest.fixture()
 def app(tmp_path):
-    write_json(tmp_path / "config.json", {"profiles": {"slowfast_r50_dengeli": CONFIG, "slowfast_r50_tarama": CONFIG}})
+    write_json(tmp_path / "config.json", {"profiles": {name: CONFIG for name in (*PROFILES.values(), *OLD_PROFILES.values())}})
     engine = Engine([tmp_path / "isler"], tmp_path / "config.json", "cpu", extractor=FakeExtractor(), head=fake_head)
     server = AppServer(engine)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -148,3 +148,15 @@ def test_live_steps_stream(app, tmp_path):
     assert steps[0]["start_s"] == 6 and steps[-1]["end_s"] <= 14 and steps[-1]["events"]
     times = [frame["t"] for step in steps for frame in step["frames"]]
     assert times == sorted(set(times))
+
+
+def test_analysis_of_first_model_is_kept_and_video_is_rescanned(app, tmp_path):
+    video = make_video(tmp_path / "a.mp4")
+    first = analyzed(app, video)
+    folder = app.server.engine.folder(first)
+    state = read_json(folder / "job.json")
+    write_json(folder / "job.json", {**state, "extraction": {**state["extraction"], "model_id": "eski"}})
+    assert app.call("GET", f"/api/jobs/{first}")[1]["old_model"] is True
+    time.sleep(1.1)  # İş adı saniyeden türer.
+    second = analyzed(app, video)
+    assert second != first and app.call("GET", f"/api/jobs/{second}")[1]["old_model"] is False

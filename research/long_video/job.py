@@ -54,6 +54,15 @@ def read_json(path: Path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
+def load_profiles(path: Path | None = None) -> dict:
+    """Dondurulmuş ayarlar. Yol verilmezse iki sürüm birlikte okunur, varsayılan ikinci sürümdür."""
+    if path is not None:
+        return read_json(path)
+    folder = Path(__file__).resolve().parents[1] / "configs"
+    first, second = read_json(folder / "long_video.json"), read_json(folder / "long_video_v2.json")
+    return {"default_profile": "v2_dengeli", "profiles": {**second["profiles"], **first["profiles"]}}
+
+
 def safe_cell(value):
     """Tablolama programının formül sanacağı metni etkisizleştirir."""
     if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):

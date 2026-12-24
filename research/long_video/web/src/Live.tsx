@@ -20,7 +20,7 @@ export function Live({ detail, event, close }: { detail: Detail; event?: Event; 
   const [round, setRound] = useState(0);
   const [paused, setPaused] = useState(false);
   const [step, setStep] = useState<LiveStep | null>(null);
-  const [limits, setLimits] = useState({ enter: detail.enter, leave: 0 });
+  const [limits, setLimits] = useState({ enter: detail.enter, leave: 0, regions: !detail.old_model });
   const [state, setState] = useState<"loading" | "playing" | "done">("loading");
   const [error, setError] = useState("");
   const [now, setNow] = useState(0);
@@ -56,7 +56,7 @@ export function Live({ detail, event, close }: { detail: Detail; event?: Event; 
     };
 
     const run = async () => {
-      const opened = await post<{ session: string; enter: number; leave: number }>(`${jobPath(detail.id)}/live`, { start_s: start, end_s: end });
+      const opened = await post<{ session: string; enter: number; leave: number; regions: boolean }>(`${jobPath(detail.id)}/live`, { start_s: start, end_s: end });
       if (!alive) return;
       setLimits(opened);
       const queue: (Ready | null)[] = [];
@@ -163,8 +163,12 @@ export function Live({ detail, event, close }: { detail: Detail; event?: Event; 
           <p className="soft">
             {clock(now)} / {clock(end)}
           </p>
-          <h2>1. En hareketli bölgeyi bulur</h2>
-          <p>Sarı kutu bu bölgedir. Model orayı büyütüp 2 saniyeyi birlikte izler:</p>
+          <h2>{limits.regions ? "1. Görüntünün bütününe ve hareketli bölgelere bakar" : "1. En hareketli bölgeyi bulur"}</h2>
+          <p>
+            {limits.regions
+              ? "Sarı kutu, kavgaya en çok benzeyen yerdir. Model orada 2 saniyeyi birlikte izler:"
+              : "Sarı kutu bu bölgedir. Model orayı büyütüp 2 saniyeyi birlikte izler:"}
+          </p>
           <div className="seen">
             {step?.seen.map((src, index) => (
               <img key={index} src={src} alt="" />

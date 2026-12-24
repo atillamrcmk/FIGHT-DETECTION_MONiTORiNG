@@ -257,9 +257,17 @@ def combine(logits: np.ndarray, valid: np.ndarray, aggregate: str, adapt: float)
     """Görünümleri birleştirir. `adapt`, kameranın tipik skorunun sıfırın üstündeki kısmını düşer."""
     value = logits.max(1) if aggregate == "max" else logits.mean(1)
     value = np.where(valid, value, np.nan).astype(float)
-    if adapt and valid.any():
-        value = value - adapt * max(0.0, float(np.nanmedian(value)) + 3.0)
-    return value
+    return value - camera_offset(value, adapt)
+
+
+def camera_offset(value: np.ndarray, adapt: float) -> float:
+    if not adapt or not np.isfinite(value).any():
+        return 0.0
+    return adapt * max(0.0, float(np.nanmedian(value)) + 3.0)
+
+
+def probability(value: np.ndarray) -> np.ndarray:
+    return 1.0 / (1.0 + np.exp(-np.clip(value, -30, 30)))
 
 
 class FusionHead:
@@ -274,9 +282,18 @@ class FusionHead:
         self.block = {"slowfast": slice(0, dim), "videomae": slice(dim, None), "both": slice(0, None)}[self.meta["block"]]
         self.aggregate, self.adapt = aggregate, float(adapt)
 
+    def view_logits(self, features: np.ndarray) -> np.ndarray:
+        return ((features[:, :, self.block] - self.mean) / self.scale) @ self.coef + self.intercept
+
+    def raw(self, features: np.ndarray, valid: np.ndarray) -> np.ndarray:
+        """Kamera düzeltmesi yapılmamış skor. Düzeltme bütün videoyu ister, tek pencerede hesaplanamaz."""
+        return combine(self.view_logits(features), valid, self.aggregate, 0.0)
+
+    def offset(self, raw: np.ndarray) -> float:
+        return camera_offset(np.asarray(raw, dtype=float), self.adapt)
+
     def score_views(self, features: np.ndarray, valid: np.ndarray) -> np.ndarray:
-        logits = ((features[:, :, self.block] - self.mean) / self.scale) @ self.coef + self.intercept
-        return 1.0 / (1.0 + np.exp(-np.clip(combine(logits, valid, self.aggregate, self.adapt), -30, 30)))
+        return probability(combine(self.view_logits(features), valid, self.aggregate, self.adapt))
 
 
 def load_head(scorer: dict, device: torch.device):

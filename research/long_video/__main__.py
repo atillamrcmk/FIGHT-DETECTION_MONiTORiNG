@@ -17,16 +17,13 @@ for entry in (ROOT, ROOT / "project"):
         sys.path.insert(0, str(entry))
 
 from research.long_video.events import clock  # noqa: E402
-from research.long_video.job import JobError, analyze, finalize, read_json, request_stop  # noqa: E402
+from research.long_video.job import JobError, analyze, finalize, load_profiles, read_json, request_stop  # noqa: E402
 from research.long_video.review import DECISIONS, decide, reviewed_events  # noqa: E402
 from research.long_video.video import VideoError  # noqa: E402
 
 
-DEFAULT_CONFIG = ROOT / "research/configs/long_video.json"
-
-
-def profile(path: Path, name: str | None) -> dict:
-    data = read_json(path)
+def profile(path: Path | None, name: str | None) -> dict:
+    data = load_profiles(path)
     name = name or data["default_profile"]
     if name not in data["profiles"]:
         raise JobError(f"Profil yok: {name}. Seçenekler: {', '.join(data['profiles'])}")
@@ -63,7 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     for item in (run, again):
         item.add_argument("--no-clips", action="store_true")
     for item in (run, again, live):
-        item.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+        item.add_argument("--config", type=Path)
         item.add_argument("--profile")
         item.add_argument("--device", choices=("auto", "cuda", "cpu"), default="auto")
     verdict = commands.add_parser("review", help="Bir aralık için insan kararı kaydeder")

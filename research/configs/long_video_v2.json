@@ -1,0 +1,46 @@
+{
+  "protocol_id": "long_video_benchmark_v2",
+  "frozen_at": "2026-12-24T12:54:38+00:00",
+  "selected_on": "development_v2 (bir alanı dışarıda bırak)",
+  "head_sha256": "237782f1437aa47dd967ac849f7548f379eb0cffb4a6f51732d9f4968381bebe",
+  "profiles": {
+    "v2_dengeli": {
+      "model_id": "fusion_v2",
+      "window_s": 2.0,
+      "stride_s": 1.0,
+      "scorer": {
+        "type": "fusion",
+        "head": "fusion_v2.npz",
+        "aggregate": "max",
+        "adapt": 0.5
+      },
+      "events": {
+        "enter": 0.8175744761936437,
+        "exit_ratio": 0.7,
+        "smooth_s": 1.0,
+        "min_duration_s": 2.0,
+        "merge_gap_s": 3.0
+      },
+      "clip_margin_s": 3.0
+    },
+    "v2_tarama": {
+      "model_id": "fusion_v2",
+      "window_s": 2.0,
+      "stride_s": 1.0,
+      "scorer": {
+        "type": "fusion",
+        "head": "fusion_v2.npz",
+        "aggregate": "max",
+        "adapt": 0.5
+      },
+      "events": {
+        "enter": 0.2689414213699951,
+        "exit_ratio": 0.7,
+        "smooth_s": 1.0,
+        "min_duration_s": 2.0,
+        "merge_gap_s": 3.0
+      },
+      "clip_margin_s": 3.0
+    }
+  }
+}

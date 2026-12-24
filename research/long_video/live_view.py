@@ -19,8 +19,8 @@ from PIL import Image, ImageTk
 
 from research.long_video.events import EventParams, clock, detect, smooth, timeline
 from research.long_video.job import JobError, assert_source_allowed
-from research.long_video.models import load_extractor, load_head, pick_device, score_windows
-from research.long_video.video import FrameReader, iter_windows, motion_box, probe
+from research.long_video.models import load_extractor, FusionHead, load_head, pick_device, probability, score_windows
+from research.long_video.video import FrameReader, iter_windows, motion_box, motion_boxes, probe
 
 
 BACK, PANEL, LINE = "#0f1419", "#1a2129", "#2c3742"
@@ -46,8 +46,12 @@ class Step:
     infer_ms: float
 
 
-def live_steps(source: Path, config: dict, *, start_s: float = 0.0, end_s: float | None = None, device: str = "auto", extractor=None, head=None):
-    """Pencereleri sırayla analiz eder. Normal analizle aynı işlevleri kullanır."""
+def live_steps(source: Path, config: dict, *, start_s: float = 0.0, end_s: float | None = None, device: str = "auto", extractor=None, head=None, offset: float | None = None):
+    """Pencereleri sırayla analiz eder. Normal analizle aynı işlevleri kullanır.
+
+    İkinci sürüm kameranın tipik skorunu bütün videodan hesaplar. `offset` biten analizden gelirse
+    skorlar o analizle aynıdır. Verilmezse o ana kadar izlenen bölümden hesaplanır.
+    """
     assert_source_allowed(source)
     chosen = pick_device(device)
     extractor = extractor or load_extractor(config, chosen)
@@ -57,7 +61,7 @@ def live_steps(source: Path, config: dict, *, start_s: float = 0.0, end_s: float
     step = extractor.stride_s
     fps = probe(source).fps or extractor.sample_fps
     expected = extractor.window_s * min(extractor.sample_fps, fps)
-    starts, ends, scores = [], [], []
+    starts, ends, scores, raw = [], [], [], []
     windows = iter_windows(
         FrameReader(source),
         window_s=extractor.window_s,
@@ -72,19 +76,29 @@ def live_steps(source: Path, config: dict, *, start_s: float = 0.0, end_s: float
         ready = extractor.prepare(window)
         features = extractor.infer(ready[None])
         valid = np.array([len(window.frames) >= max(1.0, 0.25 * expected)])
-        score = float(score_windows(features, valid, list(extractor.views), view, head)[0])
+        box, seen = motion_box(window.frames), ready[extractor.views.index("roi") if "roi" in extractor.views else 0]
+        if isinstance(head, FusionHead):
+            raw.append(float(head.raw(features, valid)[0]))
+            scores = list(probability(np.array(raw) - (head.offset(raw) if offset is None else offset)))
+            score = float(scores[-1])
+            # Ekranda, skoru en çok yükselten görünüm gösterilir.
+            best = int(head.view_logits(features)[0].argmax())
+            height, width = window.frames[0].shape[:2]
+            box, seen = [(0, 0, width, height), *motion_boxes(window.frames, 2)][best], ready[best]
+        else:
+            score = float(score_windows(features, valid, list(extractor.views), view, head)[0])
+            scores.append(score)
         elapsed = (time.perf_counter() - began) * 1000
         starts.append(window.start_s)
         ends.append(window.end_s)
-        scores.append(score)
         _times, values = timeline(np.array(starts), np.array(ends), np.array(scores), step)
         yield Step(
             window.start_s,
             window.end_s,
             window.frames,
             window.times,
-            motion_box(window.frames),
-            ready[extractor.views.index("roi") if "roi" in extractor.views else 0],
+            box,
+            seen,
             score,
             smooth(values, int(round(params.smooth_s / step))),
             detect(values, step, params, duration_s=window.end_s),
@@ -144,7 +158,7 @@ class LiveWindow(tk.Tk):
         self.verdict.pack(anchor="w")
         self.number = self._label(inner, "", 11, MUTED, wraplength=345)
         self.number.pack(anchor="w", pady=(2, 10))
-        self._label(inner, "1. En hareketli bölge (turuncu kutu)", 10, bold=True).pack(anchor="w")
+        self._label(inner, "1. Modelin baktığı bölge (turuncu kutu)", 10, bold=True).pack(anchor="w")
         self._label(inner, "Model bu bölgeyi büyütür ve 2 saniyeyi birlikte izler:", 9, MUTED).pack(anchor="w")
         self.tiles = tk.Label(inner, bg=PANEL, bd=0)
         self.tiles.pack(anchor="w", pady=(4, 10))

@@ -11,6 +11,7 @@ export interface Job {
   status: Status;
   error: string | null;
   profile: Profile;
+  old_model: boolean;
   source_exists: boolean;
   event_count: number | null;
   reviewed_count: number | null;
